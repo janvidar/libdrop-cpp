@@ -50,8 +50,8 @@ Decision decide(Family family, Classification classification,
 	    classification == Classification::LinkLocal)
 	{
 		d.mode = Mode::Unknown;
-		d.reason = "A private address reached the server, so a proxy or middlebox "
-		           "is rewriting your traffic. Reachability cannot be measured "
+		d.reason = "Your traffic reached the server from a private address, so a "
+		           "proxy is rewriting it. Who can reach you cannot be measured "
 		           "from here.";
 		return d;
 	}
@@ -60,8 +60,8 @@ Decision decide(Family family, Classification classification,
 	if (tcp && tcp->verdict == Verdict::Error)
 	{
 		d.mode = Mode::Unknown;
-		d.reason = "The server could not carry out the test. This is a problem "
-		           "at the server, not with your connection.";
+		d.reason = "The server could not run the check. The fault is at the "
+		           "server, not with your connection.";
 		return d;
 	}
 
@@ -72,16 +72,16 @@ Decision decide(Family family, Classification classification,
 	{
 		d.mode = Mode::Active;
 		d.advertisePort = tcpPort;
-		d.reason = "Inbound TCP and UDP both reach you. Active mode works.";
+		d.reason = "Others can reach you over TCP and UDP. Active mode works.";
 	}
 	else if (tcpOpen)
 	{
 		/* Transfers will work; search results over UDP will not arrive. */
 		d.mode = Mode::Active;
 		d.advertisePort = tcpPort;
-		d.reason = "Inbound TCP reaches you, but unsolicited UDP does not. "
-		           "Transfers will work; search results may not arrive.";
-		d.remedies.push_back("Forward the same port for UDP as well as TCP.");
+		d.reason = "Others can reach you over TCP but not UDP. Transfers work, "
+		           "but search results may not arrive.";
+		d.remedies.push_back("Forward the UDP port as well as the TCP one.");
 	}
 	else if (udpOpen)
 	{
@@ -90,57 +90,48 @@ Decision decide(Family family, Classification classification,
 		 * attempt CTM to a port that never answers, which is worse for
 		 * everyone than being honestly passive.
 		 */
-		d.reason = "UDP reaches you but inbound TCP does not. ADC has no way to "
-		           "advertise that combination, so passive mode is the honest "
-		           "choice.";
-		d.remedies.push_back("Forward the TCP port as well; the UDP forward "
-		                     "alone is not enough.");
+		d.reason = "Others can reach you over UDP but not TCP. ADC has no way to "
+		           "advertise that combination, so passive mode is used.";
+		d.remedies.push_back("Forward the TCP port too; UDP alone is not enough.");
 	}
 	else if (tcp && tcp->verdict == Verdict::Refused)
 	{
-		d.reason = "The connection was refused: packets reach your network and "
-		           "nothing is listening. Nothing is being dropped, so this is "
-		           "usually fixable locally.";
-		d.remedies.push_back("Check the client is actually listening on that port.");
-		d.remedies.push_back("Check any port forward points at this machine, "
-		                     "not another one.");
+		d.reason = "The connection reached your network, but nothing was "
+		           "listening on the port. The fix is usually on this computer.";
+		d.remedies.push_back("Check that the client is listening on that port.");
+		d.remedies.push_back("Check that the port forward points at this "
+		                     "computer.");
 	}
 	else if (tcp && tcp->verdict == Verdict::Occupied)
 	{
-		d.reason = "Something answered on that port, but it was not this client. "
-		           "A forward is probably pointing at the wrong host.";
-		d.remedies.push_back("Check the port forward's destination address.");
-		d.remedies.push_back("Try a different port.");
+		d.reason = "Something other than this client answered on the port. A "
+		           "port forward probably points at another computer.";
+		d.remedies.push_back("Check where the port forward points.");
+		d.remedies.push_back("Try another port.");
 	}
 	else if (classification == Classification::CGNAT)
 	{
 		/* The one case where no amount of router configuration helps. */
-		d.reason = "Your ISP uses carrier-grade NAT: this address is shared with "
-		           "other subscribers, so inbound connections cannot be forwarded "
-		           "to you.";
-		d.remedies.push_back("Enable IPv6 if your ISP offers it; that is the real fix.");
-		d.remedies.push_back("Ask your ISP for a public IPv4 address, which some "
-		                     "provide on request.");
+		d.reason = "Your provider uses carrier-grade NAT: this address is shared "
+		           "with other customers, so nobody can forward connections to you.";
+		d.remedies.push_back("Use IPv6 if your provider offers it.");
+		d.remedies.push_back("Ask your provider for a public IPv4 address.");
 	}
 	else if (classification == Classification::Teredo ||
 	         classification == Classification::SixToFour)
 	{
-		d.reason = std::string("Your IPv6 connectivity is tunnelled (")
+		d.reason = std::string("Your IPv6 runs through a tunnel (")
 		         + toString(classification)
-		         + ") and inbound connections are not getting through.";
-		d.remedies.push_back("Use native IPv6 if your ISP offers it.");
+		         + "), and connections from outside do not get through it.";
+		d.remedies.push_back("Use native IPv6 if your provider offers it.");
 	}
 	else
 	{
-		d.reason = "Inbound connections are being silently dropped: a firewall "
-		           "or NAT is in the way.";
-		d.remedies.push_back("Forward the port on your router, or enable "
-		                     "UPnP-IGD / NAT-PMP / PCP.");
-		d.remedies.push_back("Check the firewall on this machine allows inbound "
-		                     "connections.");
-		d.remedies.push_back("Re-run this check afterwards: a router can report "
-		                     "success while a second NAT upstream still blocks "
-		                     "inbound.");
+		d.reason = "A firewall or router silently drops connections from outside.";
+		d.remedies.push_back("Forward the port on your router, or turn on UPnP there.");
+		d.remedies.push_back("Allow incoming connections in this computer's firewall.");
+		d.remedies.push_back("Check again afterwards, in case a second router "
+		                     "further out still blocks them.");
 	}
 
 	return d;
@@ -159,8 +150,8 @@ void applyNat(Decision& decision, const NatResult& nat)
 
 	if (nat.mapping == Behaviour::Blocked)
 	{
-		decision.note = "Outbound UDP is blocked entirely, so UDP search results "
-		                "cannot work on this network regardless of port forwarding.";
+		decision.note = "Outgoing UDP is blocked, so search results over UDP cannot "
+		                "work on this network, whatever is forwarded.";
 		return;
 	}
 
@@ -174,16 +165,16 @@ void applyNat(Decision& decision, const NatResult& nat)
 
 	if (nat.holePunchLikely())
 	{
-		decision.note = "Your NAT is well behaved, so hole punching (ADC's NATT "
-		                "extension) has a good chance of working with other clients.";
-		decision.remedies.push_back("Enable NAT traversal in your client if it "
-		                            "supports it.");
+		decision.note = "Your router's NAT is well behaved, so NAT traversal is "
+		                "likely to work with other passive clients.";
+		decision.remedies.push_back("Turn on NAT traversal in your client, if it "
+		                            "has it.");
 	}
 	else
 	{
 		decision.note = std::string("Your NAT uses ") + toString(nat.mapping)
-		              + " mapping, so hole punching will not work reliably. A "
-		                "forwarded port is the only dependable option.";
+		              + " mapping, so NAT traversal will not work reliably. Only "
+		                "a forwarded port is dependable.";
 	}
 }
 

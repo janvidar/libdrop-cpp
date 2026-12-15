@@ -88,7 +88,7 @@ EXO_TEST(decide_refused_says_it_is_fixable_locally, {
 	const Decision d = decide(Family::IPv4, Classification::Global, &tcp, nullptr, 1511);
 
 	return d.mode == Mode::Passive
-	    && mentions(d.reason, "fixable locally")
+	    && mentions(d.reason, "on this computer")
 	    && anyRemedyMentions(d, "listening");
 });
 
@@ -97,8 +97,8 @@ EXO_TEST(decide_occupied_points_at_the_forward_target, {
 	const Decision d = decide(Family::IPv4, Classification::Global, &tcp, nullptr, 1511);
 
 	return d.mode == Mode::Passive
-	    && mentions(d.reason, "not this client")
-	    && anyRemedyMentions(d, "destination address");
+	    && mentions(d.reason, "other than this client")
+	    && anyRemedyMentions(d, "where the port forward points");
 });
 
 EXO_TEST(decide_filtered_is_the_port_forwarding_case, {
@@ -106,11 +106,11 @@ EXO_TEST(decide_filtered_is_the_port_forwarding_case, {
 	const Decision d = decide(Family::IPv4, Classification::Global, &tcp, nullptr, 1511);
 
 	return d.mode == Mode::Passive
-	    && mentions(d.reason, "silently dropped")
+	    && mentions(d.reason, "silently drops")
 	    && anyRemedyMentions(d, "Forward the port")
 	    /* Re-checking afterwards matters: a router reports success while a
 	       second NAT upstream still blocks. */
-	    && anyRemedyMentions(d, "Re-run");
+	    && anyRemedyMentions(d, "Check again");
 });
 
 EXO_TEST(decide_cgnat_does_not_send_the_user_to_the_router, {
@@ -162,7 +162,7 @@ EXO_TEST(decide_a_private_observed_address_is_unknown_not_passive, {
 
 		if (d.mode != Mode::Unknown) return false;
 		if (d.advertisePort != 0) return false;
-		if (!mentions(d.reason, "proxy or middlebox")) return false;
+		if (!mentions(d.reason, "proxy")) return false;
 	}
 	return true;
 });
@@ -174,7 +174,7 @@ EXO_TEST(decide_a_server_side_error_is_not_a_verdict_about_this_network, {
 	const Decision d = decide(Family::IPv4, Classification::Global, &tcp, nullptr, 1511);
 
 	return d.mode == Mode::Unknown
-	    && mentions(d.reason, "problem at the server");
+	    && mentions(d.reason, "at the server");
 });
 
 EXO_TEST(decide_only_active_advertises_a_port, {
@@ -253,7 +253,7 @@ EXO_TEST(apply_nat_reports_blocked_udp, {
 	nat.mapping = Behaviour::Blocked;
 	applyNat(d, nat);
 
-	return mentions(d.note, "Outbound UDP is blocked");
+	return mentions(d.note, "UDP is blocked");
 });
 
 EXO_TEST(apply_nat_is_silent_when_it_could_not_classify, {
@@ -303,7 +303,7 @@ EXO_TEST(apply_nat_suggests_hole_punching_only_when_it_could_work, {
 	hostile.filtering = Behaviour::AddressAndPortDependent;
 	applyNat(bad, hostile);
 
-	return mentions(good.note, "hole punching")
+	return mentions(good.note, "likely to work")
 	    && anyRemedyMentions(good, "NAT traversal")
 	    && mentions(bad.note, "will not work reliably")
 	    && !anyRemedyMentions(bad, "NAT traversal");
