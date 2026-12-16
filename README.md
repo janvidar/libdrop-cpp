@@ -1,7 +1,7 @@
 # libdrop-cpp
 
 A C++ client for **DROP**, the Diagnostic Reachability & Obstacle Probe, built
-on [Samurai](ssh://git@gitea.extatic.org:2222/janvidar/samurai.git).
+on [Samurai](https://github.com/janvidar/samurai).
 
 It answers the three questions a peer-to-peer client cannot answer alone:
 
