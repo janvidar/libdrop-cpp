@@ -175,11 +175,16 @@ class Transactor final : public Samurai::IO::Net::DatagramEventHandler
 			if (!message.checkFingerprint())
 				return;
 
-			/* When credentials were sent, an unauthenticated answer is not
-			   ours: an off-path forger cannot produce the MAC. */
+			/*
+			 * When credentials were sent, an answer without a MAC is not ours:
+			 * whoever is on the path sees the transaction ID but cannot make
+			 * one. An error may come without, as RFC 8489 has it and dropd
+			 * sends them, and can only say that nothing was learnt.
+			 */
+			const bool hasMac = message.has(Stun::Attr::MessageIntegrity) ||
+			                    message.has(Stun::Attr::MessageIntegritySha256);
 			if (!expectedPassword.empty() &&
-			    (message.has(Stun::Attr::MessageIntegrity) ||
-			     message.has(Stun::Attr::MessageIntegritySha256)))
+			    (hasMac || message.type != Stun::BINDING_ERROR))
 			{
 				const std::span<const uint8_t> key(
 					reinterpret_cast<const uint8_t*>(expectedPassword.data()),

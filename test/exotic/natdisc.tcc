@@ -73,6 +73,8 @@ class FakeServer final : public Samurai::IO::Net::DatagramEventHandler
 		bool honourChangeRequest = true;
 		/** Refuse it explicitly, rather than ignoring it. */
 		bool refuseChangeRequest = false;
+		/** Sign answers with this; a server given credentials does. */
+		std::string password;
 		/** Answer nothing at all. */
 		bool silent = false;
 
@@ -174,6 +176,13 @@ class FakeServer final : public Samurai::IO::Net::DatagramEventHandler
 			if (advertiseOtherAddress)
 				response.addAddress(Stun::Attr::OtherAddress,
 				                    endpointOf(Role::AltBoth), false);
+			if (!password.empty())
+			{
+				const std::span<const uint8_t> key(
+					reinterpret_cast<const uint8_t*>(password.data()), password.size());
+				response.addMessageIntegritySha256(key);
+				response.addMessageIntegrity(key);
+			}
 			response.addFingerprint();
 
 			sendFrom(answerFrom, response, packet->getAddress());
@@ -399,6 +408,49 @@ EXO_TEST(natdisc_a_refused_change_request_is_unknown_not_restrictive, {
 	    /* And the mapping half, which does not need CHANGE-REQUEST, still
 	       classified. */
 	    && result.mapping == Behaviour::EndpointIndependent;
+});
+
+/* Credentials were sent, so an answer has to prove it comes from who holds them. */
+EXO_TEST(natdisc_an_unsigned_answer_to_a_signed_request_is_ignored, {
+	if (!haveSecondLoopback()) return true;
+
+	for (const char* signedWith : {"", "somebody else's", "session"})
+	{
+		FakeServer server;
+		server.mappedAddress[Role::Primary] = "203.0.113.7";
+		server.mappedAddress[Role::AltAddr] = "203.0.113.7";
+		server.mappedAddress[Role::AltBoth] = "203.0.113.7";
+		server.password = signedWith;
+		if (!server.start()) return true;
+
+		NatDiscovery::Options options = optionsFor(server);
+		options.username = "user";
+		options.password = "session";
+		options.timeout = std::chrono::milliseconds(300);
+
+		const NatResult result = NatDiscovery::discover(*loop, options);
+		const bool believed = result.mapping == Behaviour::EndpointIndependent;
+		if (believed != (server.password == "session")) return false;
+	}
+	return true;
+});
+
+/* The one thing an unsigned error can say is that nothing was learnt. */
+EXO_TEST(natdisc_an_unsigned_refusal_is_still_heard, {
+	if (!haveSecondLoopback()) return true;
+
+	FakeServer server;
+	server.mappedAddress[Role::Primary] = "203.0.113.7";
+	server.mappedAddress[Role::AltAddr] = "203.0.113.7";
+	server.mappedAddress[Role::AltBoth] = "203.0.113.7";
+	server.password = "session";
+	server.refuseChangeRequest = true;
+	if (!server.start()) return true;
+
+	NatDiscovery::Options options = optionsFor(server);
+	options.username = "user";
+	options.password = "session";
+	return NatDiscovery::discover(*loop, options).filtering == Behaviour::Unknown;
 });
 
 EXO_TEST(natdisc_endpoint_independent_filtering, {
